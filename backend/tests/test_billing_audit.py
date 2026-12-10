@@ -183,8 +183,9 @@ def test_lapsed_subscription_credits_cannot_be_spent(client, db, make_user, tmp_
     pdf = make_pdf(tmp_path / "doc.pdf", pages=3)
     with open(pdf, "rb") as f:
         r = client.post("/projects/upload", headers=owner["headers"], files={"file": ("doc.pdf", f, "application/pdf")})
-    assert r.status_code == 400
-    assert r.json()["detail"] == "Insufficient credits"
+    assert r.status_code == 402
+    assert r.json()["detail"] == "This document has 3 pages and you have 1 page left."
+    assert (r.json()["pages_needed"], r.json()["pages_available"]) == (3, 1)
     assert db.query(TranslationProject).count() == 0
     w = _wallet(db, owner)
     assert (w.subscription_credits, w.purchased_credits) == (29, 1)

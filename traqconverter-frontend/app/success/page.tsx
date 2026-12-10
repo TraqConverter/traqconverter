@@ -5,6 +5,17 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { api } from "@/lib/api"
 import { isPaidTier, planDisplayName } from "@/lib/plans"
 import { loadWallet } from "@/lib/plan"
+import { CHECKOUT_RETURN_KEY } from "@/components/OutOfPages"
+
+// Only same-app paths, so a stored value can't send the buyer elsewhere.
+function readReturnPath(): string | null {
+  try {
+    const p = sessionStorage.getItem(CHECKOUT_RETURN_KEY)
+    return p === "/new-translation" ? p : null
+  } catch {
+    return null
+  }
+}
 
 const POLL_INTERVAL_MS = 1500
 const MAX_POLLS = 20
@@ -17,6 +28,7 @@ export default function CheckoutSuccessPage() {
   const [tier, setTier] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [returnTo] = useState(readReturnPath)
 
   useEffect(() => {
     let cancelled = false
@@ -25,7 +37,10 @@ export default function CheckoutSuccessPage() {
     // The cached wallet still holds the old plan; refresh it so paywalls lift without a reload.
     const finish = () => {
       void loadWallet(true)
-      setTimeout(() => router.push("/billing"), 800)
+      try {
+        sessionStorage.removeItem(CHECKOUT_RETURN_KEY)
+      } catch {}
+      setTimeout(() => router.push(returnTo ?? "/billing"), 800)
     }
 
     const settle = (t: string) => {
@@ -99,7 +114,7 @@ export default function CheckoutSuccessPage() {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [router, sessionId])
+  }, [router, sessionId, returnTo])
 
   const stillWaiting = tries >= MAX_POLLS
 
@@ -157,9 +172,9 @@ export default function CheckoutSuccessPage() {
           style={{ color: "#6b6558" }}
         >
           {upgraded
-            ? "Your credits are loaded and your features are unlocked. Redirecting you to billing…"
+            ? `Your credits are loaded and your features are unlocked. ${returnTo ? "Taking you back to your upload…" : "Redirecting you to billing…"}`
             : creditsLanded
-            ? "Your top-up has landed. Redirecting you to billing…"
+            ? `Your pages have been added. ${returnTo ? "Taking you back to your upload…" : "Redirecting you to billing…"}`
             : stillWaiting
             ? "Stripe usually confirms within a few seconds. If your plan still doesn't update, refresh this page or check your Stripe dashboard."
             : "We're confirming your payment with Stripe — this normally takes 5–10 seconds."}

@@ -42,7 +42,19 @@ class WalletNotFoundError(Exception):
 
 
 class InsufficientCreditsError(Exception):
-    pass
+    def __init__(self, needed: int = 0, available: int = 0):
+        super().__init__("Insufficient credits")
+        self.needed = needed
+        self.available = available
+
+
+def spendable_credits(wallet: CreditWallet, now: datetime | None = None) -> int:
+    """Credits the wallet can spend now: an inactive or expired plan's leftovers don't count."""
+    now = now or datetime.utcnow()
+    live = wallet.subscription_status in ("ACTIVE", "TRIAL") and not (
+        wallet.subscription_expires_at and wallet.subscription_expires_at < now
+    )
+    return (wallet.subscription_credits if live else 0) + wallet.purchased_credits
 
 
 class DuplicateTransactionError(Exception):
@@ -120,7 +132,7 @@ class CreditService:
         total_available = spendable_subscription + wallet.purchased_credits
 
         if total_available < amount:
-            raise InsufficientCreditsError("Insufficient credits")
+            raise InsufficientCreditsError(needed=amount, available=total_available)
 
         from_subscription = min(spendable_subscription, amount)
         from_purchased = amount - from_subscription

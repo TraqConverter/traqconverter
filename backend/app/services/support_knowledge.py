@@ -108,7 +108,8 @@ filled in by Claude either way. The choice can't be changed after upload.
 Saved instructions can be reused ("Save for later").
 6. On Pro and above, pick the certification page under "CERTIFICATION".
 7. Click "Start OCR & translation" (or "Create editable copy").
-Each page uses 1 credit, taken at upload. If credits run out the upload fails with "Insufficient credits". A \
+Each page uses 1 credit, taken at upload. If a document has more pages than are left, the page says so before uploading ("This document has 8 pages and you \
+have 3 pages left") and offers a page pack or a plan; buying either and uploading again works. A \
 translation that fails is refunded automatically. The editor shows progress ("Reading the document", "Translating \
 the text", "Rebuilding the layout"); scans take about 1-2 minutes per page. The bell notifies the uploader and the \
 assignee when the translation is ready or has failed.

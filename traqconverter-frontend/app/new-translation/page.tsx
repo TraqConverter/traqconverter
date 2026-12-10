@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { snapshotFile, UNREADABLE_FILE } from "@/lib/fileSnapshot"
 import { api } from "@/lib/api"
-import { useFeature } from "@/lib/plan"
+import { useFeature, useWallet } from "@/lib/plan"
+import OutOfPages, { shortfallFrom, type Shortfall } from "@/components/OutOfPages"
 import { LangSelect, SOURCE_LANGUAGES, TARGET_LANGUAGES } from "@/components/LangSelect"
 import { SaveForLater, SavedInstructionPicker, useSavedInstructions } from "@/components/SavedInstructions"
 
@@ -22,6 +23,9 @@ function defaultBatchName() {
 function fileKey(f: File) {
   return `${f.name}|${f.size}|${f.lastModified}`
 }
+
+// Matches MAX_FILE_SIZE_MB in the API; checked here so nobody waits a minute to hear it.
+const MAX_FILE_MB = 20
 
 async function countPages(f: File): Promise<number | null> {
   const name = f.name.toLowerCase()
@@ -110,6 +114,14 @@ export default function NewProjectPage() {
   const [uploads, setUploads] = useState<Record<string, UploadState>>({})
   const [batchNotice, setBatchNotice] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  // Set from the API's 402; the counted pages below catch most cases before uploading.
+  const [refused, setRefused] = useState<Shortfall | null>(null)
+  const wallet = useWallet()
+  // The start button sits at the bottom of the side column; bring a refusal into view.
+  const noticeRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (refused || uploadError) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+  }, [refused, uploadError])
   const [dragOver, setDragOver] = useState(false)
   const [loading, setLoading] = useState(false)
 
@@ -170,9 +182,21 @@ export default function NewProjectPage() {
   const addFiles = async (list: FileList | File[] | null | undefined) => {
     const picked = Array.from(list || [])
     if (!picked.length || loading) return
+    const tooBig = picked.filter((f) => f.size > MAX_FILE_MB * 1024 * 1024)
+    if (tooBig.length) {
+      setUploadError(
+        tooBig.map((f) => `${f.name} is ${(f.size / (1024 * 1024)).toFixed(1)} MB.`).join(" ") +
+          ` Files can be up to ${MAX_FILE_MB} MB: save a smaller PDF (for example with lower image quality) or split it.`
+      )
+    } else {
+      setUploadError(null)
+    }
+    setRefused(null)
+    const fits = picked.filter((f) => !tooBig.includes(f))
+    if (!fits.length) return
     let incoming: File[]
     try {
-      incoming = await Promise.all(picked.map(snapshotFile))
+      incoming = await Promise.all(fits.map(snapshotFile))
     } catch {
       setUploadError(UNREADABLE_FILE)
       return
@@ -189,6 +213,7 @@ export default function NewProjectPage() {
   const removeFile = (f: File) => {
     if (loading || uploads[fileKey(f)]?.state === "done") return
     setFiles((list) => list.filter((x) => fileKey(x) !== fileKey(f)))
+    setRefused(null)
   }
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -263,6 +288,8 @@ export default function NewProjectPage() {
         set(k, { state: "done", pct: 100, pages: res.data?.pages })
       } catch (err) {
         const { status, detail } = errorDetail(err)
+        const short = shortfallFrom(err)
+        if (short) setRefused(short)
         set(k, { state: "failed", error: detail })
         failed.push(f.name)
         // Running out of credits or access applies to every remaining file.
@@ -289,6 +316,7 @@ export default function NewProjectPage() {
     try {
       setLoading(true)
       setUploadError(null)
+      setRefused(null)
 
       const res = await api.post("/projects/upload", buildForm(file))
       const projectId = res.data.project_id
@@ -296,6 +324,11 @@ export default function NewProjectPage() {
       if (!projectId) throw new Error("Invalid response from server")
       router.push(`/editor/${projectId}`)
     } catch (err: any) {
+      const short = shortfallFrom(err)
+      if (short) {
+        setRefused(short)
+        return
+      }
       console.error(err)
       const detail = err?.response?.data?.detail
       setUploadError(typeof detail === "string" && detail ? detail : "Upload failed. Try again in a minute.")
@@ -303,6 +336,22 @@ export default function NewProjectPage() {
       setLoading(false)
     }
   }
+
+  // Pages the browser could count (PDFs and images); DOCX is only known once the API reads it.
+  const pendingFiles = files.filter((f) => uploads[fileKey(f)]?.state !== "done")
+  const countedPages = pendingFiles.reduce((n, f) => n + (pageCounts[fileKey(f)] ?? 0), 0)
+  const spendable = wallet ? wallet.spendable_credits : null
+  const shortfall: Shortfall | null =
+    refused ??
+    (spendable !== null && countedPages > spendable ? { needed: countedPages, available: spendable } : null)
+  // Staff wallets hold a placeholder balance, not a real allowance.
+  const pagesLeft =
+    spendable === null || spendable > 99999
+      ? null
+      : ` · ${spendable} page${spendable === 1 ? "" : "s"} left` +
+        (wallet?.tier === "TRIAL" && wallet.trial_days_left
+          ? ` · trial ends in ${wallet.trial_days_left} day${wallet.trial_days_left === 1 ? "" : "s"}`
+          : "")
 
   return (
     <div className="max-w-[1200px] mx-auto">
@@ -454,6 +503,19 @@ export default function NewProjectPage() {
               </button>
             </div>
           )}
+
+          <div ref={noticeRef} className="scroll-mt-24">
+            {shortfall && <OutOfPages needed={shortfall.needed} available={shortfall.available} batch={multi && !refused} />}
+            {uploadError && (
+              <div
+                role="alert"
+                className="text-sm rounded-lg px-3 py-2 mt-3"
+                style={{ background: "#f2d4cf", color: "#7a2f24" }}
+              >
+                {uploadError}
+              </div>
+            )}
+          </div>
 
           {multi && (
             <BatchList
@@ -655,21 +717,13 @@ export default function NewProjectPage() {
                 : "Start OCR & translation"}
               {!loading && <IconArrowRight />}
             </button>
-            {uploadError && !multi && (
-              <div
-                role="alert"
-                className="text-sm rounded-lg px-3 py-2 mt-3"
-                style={{ background: "#f2d4cf", color: "#7a2f24" }}
-              >
-                {uploadError}
-              </div>
-            )}
             <div className="text-xs text-center mt-3" style={{ color: "#8a8270" }}>
               {multi
                 ? dtp
                   ? "1 credit per page · same settings for every document"
                   : "1 credit per page · same languages and instructions for every document"
                 : "1 credit per page · review every segment before export"}
+              {pagesLeft}
             </div>
           </div>
         </div>
