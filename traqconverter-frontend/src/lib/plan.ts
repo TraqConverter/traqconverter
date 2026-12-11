@@ -22,6 +22,10 @@ export type WalletInfo = {
   subscription_credits: number
   purchased_credits: number
   total_credits: number
+  // What an upload can use now; an ended trial's leftovers don't count.
+  spendable_credits: number
+  pack_pricing: "subscriber" | "payg"
+  can_manage_billing: boolean
 }
 
 // "allowed" also covers a failed wallet lookup: the page then relies on the API's own 403.
@@ -52,6 +56,9 @@ export function loadWallet(force = false): Promise<WalletInfo | null> {
         subscription_credits: d.subscription_credits || 0,
         purchased_credits: d.purchased_credits || 0,
         total_credits: d.total_credits || 0,
+        spendable_credits: d.spendable_credits ?? d.total_credits ?? 0,
+        pack_pricing: (d.pack_pricing === "subscriber" ? "subscriber" : "payg") as WalletInfo["pack_pricing"],
+        can_manage_billing: d.can_manage_billing ?? true,
       }
     })
     .catch(() => null)

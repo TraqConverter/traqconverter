@@ -45,7 +45,7 @@ def test_upload_charges_pages_and_enqueues_atomically(client, db, make_user, tmp
 def test_upload_without_credits_creates_nothing(client, db, make_user, tmp_path):
     owner = make_user(credits=2)
     r = _upload(client, owner, tmp_path, pages=3)
-    assert r.status_code == 400
+    assert r.status_code == 402
     assert db.query(TranslationProject).count() == 0
     assert _jobs(db) == []
     assert _wallet(db, owner).subscription_credits == 2
@@ -68,7 +68,7 @@ def test_unknown_model_rejected(client, make_user, tmp_path):
 def test_expired_trial_cannot_spend_credits(client, db, make_user, tmp_path):
     trial = make_user(plan="TRIAL", credits=1, expires_in_days=-1)
     r = _upload(client, trial, tmp_path, pages=1)
-    assert r.status_code == 400
+    assert r.status_code == 402
     assert db.query(TranslationProject).count() == 0
 
 

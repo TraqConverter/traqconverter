@@ -23,7 +23,7 @@ def _kept_uploads(storage):
 
 def test_upload_refused_for_credits_is_deleted_from_storage(client, db, make_user, storage, tmp_path):
     owner = make_user(credits=1)
-    assert _upload(client, owner, tmp_path, pages=3).status_code == 400
+    assert _upload(client, owner, tmp_path, pages=3).status_code == 402
     assert _kept_uploads(storage) == []
 
 

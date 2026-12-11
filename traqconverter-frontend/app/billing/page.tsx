@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { api } from "@/lib/api"
 import { VAT_NOTE } from "@/lib/company"
+import { CHECKOUT_RETURN_KEY } from "@/components/OutOfPages"
 import {
   contactHref,
   euro,
@@ -17,6 +18,13 @@ import {
   type Plan,
   type PlanCatalog,
 } from "@/lib/plans"
+
+// A checkout started here comes back to billing, whatever an abandoned one from the upload page left behind.
+function forgetCheckoutReturn() {
+  try {
+    sessionStorage.removeItem(CHECKOUT_RETURN_KEY)
+  } catch {}
+}
 
 function formatDate(iso?: string | null) {
   if (!iso) return "—"
@@ -113,6 +121,7 @@ export default function BillingPage() {
         { params: { plan } }
       )
       if (res.data?.checkout_url) {
+        forgetCheckoutReturn()
         window.location.href = res.data.checkout_url
       } else {
         throw new Error("No checkout URL returned")
@@ -147,6 +156,7 @@ export default function BillingPage() {
         { params: { amount } }
       )
       if (res.data?.checkout_url) {
+        forgetCheckoutReturn()
         window.location.href = res.data.checkout_url
       } else {
         throw new Error("No checkout URL returned")

@@ -43,11 +43,20 @@ from app.services.credit_service import (
     CreditService,
     WalletNotFoundError,
     InsufficientCreditsError,
+    spendable_credits,
 )
+from app.core.out_of_pages import OutOfPagesError
+from app.models.credit import CreditWallet
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
+
+
+def _log_rejected_upload(user: User, file: UploadFile, exc: HTTPException) -> None:
+    ext = Path(file.filename or "").suffix.lower() or "?"
+    size_mb = (getattr(file, "size", None) or 0) / (1024 * 1024)
+    logger.info("Upload rejected (user=%s ext=%s size=%.1fMB status=%s): %s", user.id, ext, size_mb, exc.status_code, exc.detail)
 
 AUTHORED_ENGINE = "claude-authored"
 
@@ -185,8 +194,12 @@ async def upload_project(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    validate_file_extension(file.filename)
-    validate_file_size(file)
+    try:
+        validate_file_extension(file.filename)
+        validate_file_size(file)
+    except HTTPException as e:
+        _log_rejected_upload(current_user, file, e)
+        raise
     mode = (mode or MODE_TRANSLATE).strip().lower()
     if mode not in PROJECT_MODES:
         raise HTTPException(status_code=400, detail="Unknown project mode")
@@ -251,6 +264,14 @@ async def upload_project(
         page_count = get_page_count(file_path)
         credits_required = max(1, page_count)
 
+        # Refuse before storing; the deduction below still re-checks under a row lock.
+        if not is_staff(current_user):
+            wallet = db.query(CreditWallet).filter(CreditWallet.team_id == team.id).first()
+            if wallet is not None:
+                available = spendable_credits(wallet)
+                if available < credits_required:
+                    raise OutOfPagesError(needed=credits_required, available=available)
+
         s3_key = stored_key = upload_file_to_s3(Path(file_path))
         logger.info("Source upload stored (team=%s pages=%d)", team.id, page_count)
 
@@ -305,8 +326,8 @@ async def upload_project(
                 )
             except WalletNotFoundError:
                 raise HTTPException(status_code=404, detail="Credit wallet not found")
-            except InsufficientCreditsError:
-                raise HTTPException(status_code=400, detail="Insufficient credits")
+            except InsufficientCreditsError as e:
+                raise OutOfPagesError(needed=e.needed, available=e.available)
 
         enqueue_job(db, project.id, s3_key)
         db.commit()
@@ -318,8 +339,9 @@ async def upload_project(
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
 
-    except HTTPException:
+    except HTTPException as e:
         db.rollback()
+        _log_rejected_upload(current_user, file, e)
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
         _discard_stored(stored_key)

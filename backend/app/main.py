@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from pathlib import Path
 
 from app.core.logging_config import configure_logging
+from app.core.out_of_pages import OutOfPagesError, out_of_pages_handler
 
 
 
@@ -223,6 +224,9 @@ async def security_headers(request: Request, call_next):
 
 
 
+
+
+app.add_exception_handler(OutOfPagesError, out_of_pages_handler)
 
 
 @app.exception_handler(Exception)

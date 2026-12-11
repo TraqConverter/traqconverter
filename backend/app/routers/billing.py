@@ -7,6 +7,7 @@ from app.dependencies import get_current_user
 from app.dependencies.feature_guard import buys_at_subscriber_price, effective_plan
 from app.dependencies.tenant import can_manage_team
 from app.services.stripe_billing import has_active_subscription
+from app.services.credit_service import spendable_credits
 
 from app.models.credit import CreditWallet, CreditTransaction
 from app.models.user import User
@@ -108,6 +109,8 @@ def get_wallet(
         "subscription_credits": wallet.subscription_credits,
         "purchased_credits": wallet.purchased_credits,
         "total_credits": wallet.subscription_credits + wallet.purchased_credits,
+        # What an upload can use now; an ended plan's leftovers don't count.
+        "spendable_credits": spendable_credits(wallet),
         "plan_type": wallet.plan_type,
         "subscription_status": wallet.subscription_status,
         "subscription_expires_at": wallet.subscription_expires_at,
